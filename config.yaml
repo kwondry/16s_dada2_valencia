@@ -1,12 +1,15 @@
 executor: slurm
 jobs: 1000
 
-runsheet: "sequencing_runsheet.csv"
-
 hisat_db: "/n/groups/kwon/joseph/dbs/combined_T2T_CRCh38_reference_for_host_filtering_hisat2"
-gtdb_tax_db: "/n/groups/kwon/joseph/dbs/GTDB_bac120_arc53_ssu_r207_fullTaxo.fa.gz"
-gtdb_species_db: "/n/groups/kwon/joseph/dbs/GTDB_bac120_arc53_ssu_r207_Species.fa.gz"
+gtdb_tax_db: "/home/wex740/database/GTDB_bac120_arc53_ssu_r220_fullTaxo.fa.gz"
+gtdb_species_db: "/home/wex740/database/GTDB_bac120_arc53_ssu_r220_species.fa.gz"
 speciateit_db: "/n/groups/kwon/data1/databases/speciateit_valencia"
+
+runsheet: "/n/groups/kwon/xin/projects/runDADA2/CAP120/CAP120_sequencing_runsheet_1112.csv"
+
+# Spike-in (ZymoBIOMICS D6320) adjustment. Set to false for runs without spike-in.
+spikein: false
 
 # Primer sequences for V3V4 region
 primers:
@@ -26,7 +29,7 @@ cutadapt:
 dada2:
   pe:
     maxEE: 5
-    truncLen: [286, 260]
+    truncLen: [282, 260]
     trimLeft: [10, 10]
     merge:
       minOverlap: 8
@@ -39,3 +42,4 @@ dada2:
     maxEE: 5
     truncLen: 230
     trimLeft: 10
+

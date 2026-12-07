@@ -11,25 +11,21 @@ rule trim_primers:
         reverse_trimmed="outputs/v3v4_trimmed/{run_pe}-{sample_pe}_R2.trimmed.fastq.gz"
     params:
         forward_primer=config["primers"]["v3v4"]["forward"],
-        reverse_primer=config["primers"]["v3v4"]["reverse"],
-        nextseq_trim=config["cutadapt"]["nextseq_trim"]
+        reverse_primer=config["primers"]["v3v4"]["reverse"]
     log:
         "outputs/logs/cutadapt_{run_pe}/{run_pe}-{sample_pe}_cutadapt.log"
     conda:
         "../envs/cutadapt.yaml"
     resources:
-        cpus_per_task=1,
+        cpus_per_task=1, 
         mem_mb=1000,
         runtime="1h",
         partition="short"
     shell:
-        # --nextseq-trim removes 2-color dark-cycle poly-G tails (base-called G
-        # with high quality, so -q/maxEE miss them). See investigations/06_polyg_polyc.
         """
         cutadapt \
             -g {params.forward_primer} \
             -G {params.reverse_primer} \
-            --nextseq-trim={params.nextseq_trim} \
             -o {output.forward_trimmed} \
             -p {output.reverse_trimmed} \
             --discard-untrimmed \
@@ -53,17 +49,23 @@ rule hisat2_remove_human_sensitive_pe:
     conda:
         "../envs/hisat2.yaml"
     resources:
-        cpus_per_task=1, 
+        cpus_per_task=4,
         mem_mb=16000,
-        runtime="1h",
+        runtime="3h",
         partition="short"
     shell:
         """
+        set -euo pipefail
         hisat2 -x {params.hisat2_index} -1 {input.forward_trimmed} -2 {input.reverse_trimmed} \
-            -p {threads} --no-spliced-alignment \
+            -p {threads} --no-spliced-alignment --reorder \
             --score-min L,0,-0.6 \
-            --un-conc-gz outputs/human_filtered-pe/{wildcards.run_pe}-{wildcards.sample_pe}.%.fastq.gz \
-            -S /dev/null 2> {output.report}
+            2> {output.report} \
+        | samtools fastq -F 0x902 -n \
+            -1 {output.fwd} -2 {output.rev} -0 /dev/null -s /dev/null -
+        n1=$(zcat {output.fwd} | wc -l); n2=$(zcat {output.rev} | wc -l)
+        if [ "$n1" -ne "$n2" ] || [ $((n1 % 4)) -ne 0 ]; then
+            echo "R1/R2 mismatch: $n1 vs $n2 lines" >&2; exit 1
+        fi
         """
 
 rule dada2_quality_profile_pe:
@@ -200,8 +202,8 @@ rule dada2_make_table_pe:
         1
     resources:
         cpus_per_task=1, 
-        mem_mb=8000,
-        runtime="1h",
+        mem_mb=48000,
+        runtime="10h",
         partition="short"
     wrapper:
         "v5.2.1/bio/dada2/make-table/wrapper.R"
@@ -216,12 +218,30 @@ rule dada2_remove_chimeras_pe:
     threads:
         16
     resources:
-        cpus_per_task=16,
+        cpus_per_task=16, 
         mem_mb=8000,
-        runtime="24h",
+        runtime="12h",
         partition="medium"
     wrapper:
         "v5.2.1/bio/dada2/remove-chimeras/wrapper.R"
+
+# rule dada2_collapse_nomismatch_pe:
+#     input:
+#         "outputs/dada2_processing/results/dada2-pe/{run_pe}-seqTab.nochimeras.RDS" # Chimera-free sequence table
+#     output:
+#         "outputs/dada2_processing/results/dada2-pe/{run_pe}-seqTab.collapsed.RDS"
+#     log:
+#         "outputs/logs/dada2/collapse-nomismatch/{run_pe}-collapse-nomismatch.log"
+#     threads:
+#         1
+#     resources:
+#         cpus_per_task=1, 
+#         mem_mb=8000,
+#         runtime="12h",
+#         partition="short"
+#     wrapper:
+#         "v5.2.1/bio/dada2/collapse-nomismatch/wrapper.R"
+
 
 # Remove NextSeq 2-color "dark-cycle" junk: ASVs with a long G or C homopolymer
 # run (a dark read is base-called G; a dark reverse read becomes C after merge).
@@ -247,20 +267,3 @@ rule dada2_filter_homopolymer_pe:
         partition="short"
     script:
         "../scripts/filter_homopolymer.R"
-
-# rule dada2_collapse_nomismatch_pe:
-#     input:
-#         "outputs/dada2_processing/results/dada2-pe/{run_pe}-seqTab.nochimeras.RDS" # Chimera-free sequence table
-#     output:
-#         "outputs/dada2_processing/results/dada2-pe/{run_pe}-seqTab.collapsed.RDS"
-#     log:
-#         "outputs/logs/dada2/collapse-nomismatch/{run_pe}-collapse-nomismatch.log"
-#     threads:
-#         1
-#     resources:
-#         cpus_per_task=1, 
-#         mem_mb=8000,
-#         runtime="12h",
-#         partition="short"
-#     wrapper:
-#         "v5.2.1/bio/dada2/collapse-nomismatch/wrapper.R"

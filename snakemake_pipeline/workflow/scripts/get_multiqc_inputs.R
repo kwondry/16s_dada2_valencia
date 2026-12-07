@@ -34,20 +34,34 @@ list.files(snakemake@params[["read_counts"]], recursive = TRUE, pattern = "\\.ts
 
 
 # ord plot
-ordplot <- ps %>%
-  #ps_mutate(Researcher_Description = str_c(Researcher, Description, sep = "_")) %>%
-  tax_transform(rank = "unique", trans = "compositional") %>%
-  dist_calc(dist = "bray") %>%
-  ord_calc(method = "auto") %>% 
-  ord_plot(
-  color = "subCST",
-  size = 0.05
-  ) +
-  theme_cowplot(3)+
+# drop samples with zero reads (e.g. negative controls) before ordination/barplot
+ps_nz <- prune_samples(sample_sums(ps) > 0, ps)
+
+# # ord plot
+# ordplot <- ps_nz %>%
+# # ordplot <- ps %>%
+#   #ps_mutate(Researcher_Description = str_c(Researcher, Description, sep = "_")) %>%
+#   tax_transform(rank = "unique", trans = "compositional") %>%
+#   dist_calc(dist = "bray") %>%
+#   ord_calc(method = "auto") %>% 
+#   ord_plot(
+#   color = "subCST",
+#   size = 0.05
+#   ) +
+#   theme_cowplot(3)+
+#   background_grid()
+
+# ord plot (phyloseq-native; avoids microViz 0.12.1 / vegan 2.7 incompatibility)
+ps_rel  <- transform_sample_counts(ps_nz, function(x) x / sum(x))
+ord     <- ordinate(ps_rel, method = "PCoA", distance = "bray")
+ordplot <- plot_ordination(ps_rel, ord, color = "subCST") +
+  theme_cowplot(3) +
   background_grid()
 
+
 #bar plot
-barplot <- ps %>%
+barplot <- ps_nz %>%
+# barplot <- ps %>%
   # ps_mutate(Researcher_Description = str_c(Researcher, Description, sep = "_")) %>%
   comp_barplot(
     tax_level = "Species",

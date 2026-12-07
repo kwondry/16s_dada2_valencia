@@ -1,7 +1,7 @@
 
 rule get_speciateit_inputs:
     input:
-        spikein_adjusted_ps = "outputs/phyloseq/spikein_adjusted_ps-{run}.rds"
+        spikein_adjusted_ps = get_ps_for_cst
     output:
         asvs = "outputs/cst_processing/speciateit-{run}/asvs.fa",
         count_table = "outputs/cst_processing/speciateit-{run}/count_table.csv"
@@ -10,7 +10,7 @@ rule get_speciateit_inputs:
     resources:
         cpus_per_task=2, 
         mem_mb=4000,
-        runtime="1h",
+        runtime="5h",
         partition="short"
     script:
         "../scripts/get_speciateit_input.R"
@@ -49,8 +49,8 @@ rule speciateit_count_table:
         "../envs/16s_tools.yaml"
     resources:
         cpus_per_task=2,
-        mem_mb=2000,
-        runtime="1h",
+        mem_mb=48000,
+        runtime="5h",
         partition="short"
     shell:
         """
@@ -70,8 +70,8 @@ rule valencia:
         "../envs/16s_tools.yaml"
     resources:
         cpus_per_task=2, 
-        mem_mb=2000,
-        runtime="1h",
+        mem_mb=48000,
+        runtime="5h",
         partition="short"
     shell:
         """
@@ -82,15 +82,15 @@ rule valencia:
 rule adding_csts_to_ps:
     input:  
         cst_assignments = "outputs/cst_processing/valencia-{run}/cst_assignments.csv",
-        spikein_adjusted_ps = "outputs/phyloseq/spikein_adjusted_ps-{run}.rds"
+        spikein_adjusted_ps = get_ps_for_cst
     output:
         ps_with_csts = "outputs/phyloseq/ps_with_cst-{run}.rds"
     conda:
         "../envs/16s_tools.yaml"
     resources:
         cpus_per_task=2, 
-        mem_mb=2000,
-        runtime="1h",
+        mem_mb=48000,
+        runtime="5h",
         partition="short"
     script:
         "../scripts/adding_csts_to_ps.R"

@@ -3,18 +3,22 @@ from pathlib import Path
 import subprocess
 import random
 import string
+import os
+import sys
 
+
+PIPELINE_DIR = os.path.dirname(workflow.basedir)
 #INPUTS
-configfile: "config/config.yaml"
+# configfile: os.path.join(PIPELINE_DIR, "config/base.yaml")
 run_sheet = config["runsheet"]
 
 
 #path to generated sample sheet
-samplesheet_output = "outputs/input/samplesheet.csv"
+samplesheet_output = "outputs/samplesheet.csv"
 
 #creates samplesheet of all samples
 if not os.path.exists(samplesheet_output):
-    subprocess.run(["python", "workflow/scripts/process_samples.py", run_sheet, samplesheet_output], check=True)
+    subprocess.run([sys.executable, os.path.join(workflow.basedir, "scripts/process_samples.py"), run_sheet, samplesheet_output], check=True)
 
 
 #getting pipeline inputs
@@ -76,7 +80,8 @@ for run in all_runs:
         reverse_id_mapping[(run, short_id)] = original_id
         run_short_ids[run].add(short_id)
 
-print(reverse_id_mapping)
+# stderr, not stdout: stdout must stay clean for `snakemake --rulegraph/--dag`
+print(reverse_id_mapping, file=sys.stderr)
 
 # Update sample maps to use short IDs (per-run basis)
 sample_map_se = {run_short_id_mapping[(rec["run_id"], rec["sample_id"])]: rec['fwd']
@@ -103,11 +108,11 @@ all_mapping_files = {rec["run_id"]: rec['mapping_file'] for rec in read_paths}
 
 run_regions = pd.read_csv(run_sheet).set_index("run_id")["region"].to_dict()
 
-
 rule target:
     input:
-        expand("outputs/results/{run}-multiqc_report.html", run = all_runs),
-        expand("outputs/results/speciateit_ps-{run}.rds", run = all_runs)
+        expand("outputs/multiqc/{run}-multiqc_report.html", run = all_runs),
+        expand("outputs/results/speciateit_ps-{run}.rds", run = all_runs),
+        expand("outputs/multiqc/{run}-fastqc_report.html", run = pe_all_runs)
 
 rule create_id_mapping:
     output:
@@ -125,6 +130,7 @@ rule create_id_mapping:
 
 include: "rules/processing_se_runs.smk"
 include: "rules/processing_pe_runs.smk"
+include: "rules/qc.smk"
 
 
 def get_dada2_output(wildcards):
@@ -145,9 +151,9 @@ rule gtdb_assign_taxonomy:
         8
     resources:
         cpus_per_task=8, 
-        mem_mb=24000,
-        runtime="8h",
-        partition="short"
+        mem_mb=48000,
+        runtime="48h",
+        slurm_partition="medium"
     script:
         "scripts/assign_taxonomy.R"
 
@@ -169,8 +175,8 @@ rule making_phyloseq:
         "envs/16s_tools.yaml"
     resources:
         cpus_per_task=2, 
-        mem_mb=4000,
-        runtime="8h",
+        mem_mb=48000,
+        runtime="12h",
         partition="short"
     script:
         "scripts/making_phyloseq.R"
@@ -179,9 +185,9 @@ rule making_phyloseq:
 rule spikein_adjustment:
     input:
         ps = "outputs/results/gtdb_ps-{run}.rds",
-        allobacillus_fasta = "resources/spike_in_files/D6320.refseq/16S/Allobacillus.halotolerans.16S.fasta",
-        imtechella_fasta = "resources/spike_in_files/D6320.refseq/16S/Imtechella.halotolerans.16S.fasta",
-        spikein_manual_taxonomy = "resources/spike_in_files/manual_taxa.csv"
+        allobacillus_fasta = os.path.join(PIPELINE_DIR, "resources/spike_in_files/D6320.refseq/16S/Allobacillus.halotolerans.16S.fasta"),
+        imtechella_fasta = os.path.join(PIPELINE_DIR, "resources/spike_in_files/D6320.refseq/16S/Imtechella.halotolerans.16S.fasta"),
+        spikein_manual_taxonomy = os.path.join(PIPELINE_DIR, "resources/spike_in_files/manual_taxa.csv")
     output:
         spikein_adjusted_ps = "outputs/phyloseq/spikein_adjusted_ps-{run}.rds"
     params:
@@ -194,12 +200,19 @@ rule spikein_adjustment:
         "envs/16s_tools.yaml"
     resources:
         cpus_per_task=2,
-        mem_mb=8000,
+        mem_mb=48000,
         runtime="8h",
         partition="short"
     script:
         "scripts/spikein_ps_adjustment.R"
 
+# Spike-in step is optional. Set `spikein: false` in the run config for runs
+# without the ZymoBIOMICS D6320 spike-in; speciateIT/VALENCIA then use the
+# plain GTDB phyloseq object and spikein_adjustment is never run.
+def get_ps_for_cst(wildcards):
+    if config.get("spikein", True):
+        return "outputs/phyloseq/spikein_adjusted_ps-{}.rds".format(wildcards.run)
+    return "outputs/results/gtdb_ps-{}.rds".format(wildcards.run)
 
 include: "rules/speciateit_valencia.smk"
 
@@ -215,11 +228,11 @@ rule get_multiqc_inputs:
         "envs/16s_tools.yaml"
     params:
         run = lambda wildcards: wildcards.run,
-        read_counts = "outputs/dada2_processing/reports",
+        read_counts = "outputs/dada2_processing/reports/dada2-pe/filter-trim-pe",
         low_read_samples = "outputs/logs/too_few_reads.txt"
     resources:
         cpus_per_task=2, 
-        mem_mb=4000,
+        mem_mb=48000,
         runtime="8h",
         partition="short"
     script:
@@ -233,13 +246,13 @@ rule multiqc:
         barplot = "outputs/multiqc/{run}-abundance_barplots.png",
         filt_read_counts = "outputs/multiqc/{run}-read_counts.csv"
     output:
-        report="outputs/results/{run}-multiqc_report.html"
+        report="outputs/multiqc/{run}-multiqc_report.html"
     params:
         use_input_files_only=True,
-        extra="-c config/mqc_config.yaml"
+        extra="-c " + os.path.join(PIPELINE_DIR, "config/mqc_config.yaml")
     resources:
         cpus_per_task=2, 
-        mem_mb=4000,
+        mem_mb=48000,
         runtime="8h",
         partition="short"
     log:
