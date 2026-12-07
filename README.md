@@ -17,11 +17,11 @@ shared by every project.
 ```
 16s_dada2_valencia/            <- ${workpath} in submit_slurm.sh
 ├── README.md                  <- this file
-├── 16s_processing_dag.pdf     <- diagram of all pipeline steps
 ├── sequencing_runsheet.csv    <- edit per project
 ├── config.yaml                <- edit per project
 ├── submit_slurm.sh            <- edit per project
 └── snakemake_pipeline/        <- the workflow; leave as is
+    ├── DAG.pdf    (diagram of all pipeline steps)
     ├── workflow/  (Snakefile, rules/, scripts/, envs/)
     ├── config/    (MultiQC config)
     └── resources/ (spike-in references)
@@ -142,23 +142,47 @@ All under `${outDir}/outputs/`:
 
 ## Pipeline steps
 
-[`16s_processing_dag.pdf`](16s_processing_dag.pdf) shows every step of the
-pipeline, including the optional `spikein_adjustment` (dashed box; it runs
-only with `spikein: true` in `config.yaml`, otherwise `making_phyloseq` feeds
-the speciateIT steps directly). One box per step; arrows point from a step to
-the steps that use its output.
+[`snakemake_pipeline/DAG.pdf`](snakemake_pipeline/DAG.pdf) is a diagram of
+every step in the pipeline (the Snakemake rule graph): one box per step, and
+arrows point from a step to the steps that use its output. It is drawn with
+`spikein: true`, so it includes `spikein_adjustment` (dashed box). With
+`spikein: false` that step is skipped and `making_phyloseq` feeds
+`get_speciateit_inputs` and `adding_csts_to_ps` directly.
 
-In words, for paired-end runs:
+The PDF is a static file in this repo; running the pipeline does not create or
+update it. The `Building DAG of jobs...` line in the Snakemake log is
+Snakemake working out, in memory, which jobs still need to run. It does not
+write a file.
 
-1. `trim_primers`: cutadapt removes the spacer and primers; pairs without both primers are dropped.
-2. `hisat2_remove_human_sensitive_pe`: removes human reads.
-3. `dada2_filter_trim_pe`: truncates reads (`truncLen`), drops reads with N or too many expected errors (`maxEE`).
-4. `dada2_learn_errors_pe`, `dada2_dereplicate_fastq_pe`, `dada2_sample_inference_pe`: DADA2 error model and ASV inference.
-5. `dada2_merge_pairs`, `dada2_make_table_pe`, `dada2_remove_chimeras_pe`, `dada2_filter_homopolymer_pe`: merged ASV table, chimeras and poly-G junk removed.
-6. `gtdb_assign_taxonomy`, `making_phyloseq`: GTDB taxonomy and the phyloseq object.
-   `spikein_adjustment` (only with `spikein: true`): removes the ZymoBIOMICS spike-in ASVs and stores their counts in the sample data.
-7. `get_speciateit_inputs`, `speciateit_classify`, `speciateit_count_table`, `valencia`, `adding_csts_to_ps`, `get_speciateit_taxa`: vaginal species calls and CSTs.
-8. `fastqc_raw_pe`, `fastqc_multiqc`, `get_multiqc_inputs`, `multiqc`: QC reports.
+In order, for paired-end runs:
+
+1. `fastqc_raw_pe`, `fastqc_multiqc`: FastQC on the raw reads and one combined report (runs alongside the rest).
+2. `trim_primers`: cutadapt removes the spacer and primers; pairs without both primers are dropped.
+3. `hisat2_remove_human_sensitive_pe`: removes human reads.
+4. `dada2_filter_trim_pe`: truncates reads (`truncLen`), drops reads with N or too many expected errors (`maxEE`).
+5. `dada2_learn_errors_pe`, `dada2_dereplicate_fastq_pe`, `dada2_sample_inference_pe`: DADA2 error model and ASV inference.
+6. `dada2_merge_pairs`, `dada2_make_table_pe`, `dada2_remove_chimeras_pe`, `dada2_filter_homopolymer_pe`: merged ASV table, chimeras and homopolymer junk removed.
+7. `gtdb_assign_taxonomy`, `create_id_mapping`, `making_phyloseq`: GTDB taxonomy and the phyloseq object (`results/gtdb_ps-<run_id>.rds`).
+8. `spikein_adjustment` (only with `spikein: true`): removes the ZymoBIOMICS spike-in ASVs and stores their counts in the sample data.
+9. `get_speciateit_inputs`, `speciateit_classify`, `speciateit_count_table`, `valencia`, `adding_csts_to_ps`, `get_speciateit_taxa`: speciateIT species calls, VALENCIA CSTs, and the final `results/speciateit_ps-<run_id>.rds`.
+10. `get_multiqc_inputs`, `multiqc`: read counts through each step and the MultiQC report.
+
+### Redrawing the diagram
+
+Only needed if you add, remove or rename steps in `snakemake_pipeline/`. Use a
+config with `spikein: true` so every step appears, and Graphviz (`dot`) to draw
+the PDF:
+
+```bash
+snakemake --snakefile ${pipelineDir}/workflow/Snakefile --configfile ${runConfig} --directory ${outDir} --rulegraph 2>/dev/null > rulegraph.dot
+```
+
+```bash
+dot -Tpdf rulegraph.dot > ${pipelineDir}/DAG.pdf
+```
+
+`--rulegraph` gives one box per step. `--dag` instead gives one box per sample
+per step, which is unreadable for hundreds of samples.
 
 ## Checking the raw data first
 
