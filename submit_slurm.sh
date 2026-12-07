@@ -17,7 +17,7 @@
 #SBATCH --output=/n/groups/kwon/xin/projects/runDADA2/stdout/%x_%j.out
 #SBATCH --error=/n/groups/kwon/xin/projects/runDADA2/stdout/%x_%j.err
 # <-- EDIT: your email
-#SBATCH --mail-user=lexi_wei@qq.com
+#SBATCH --mail-user=<email_address>@gmail.com
 #SBATCH --mail-type=END,FAIL
 # The controller must outlive the whole run; for big runs use medium and a longer -t (e.g. 2-00:00:00).
 #SBATCH --partition=short
